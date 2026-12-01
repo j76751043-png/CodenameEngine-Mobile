@@ -46,6 +46,46 @@ jobs:
       - name: Installing/Updating libraries
         run: |
           haxe -cp commandline -D analyzer-optimize --run Main setup -s
+      # lime from git carries only Haxe sources, not the prebuilt native
+      # library, so the tool cannot start and every later lime command dies
+      # with: Uncaught exception - Could not load lime.ndll
+      # Copy lime.ndll out of the matching official haxelib release.
+      - name: Fix lime native library
+        run: |
+          MDIR=".haxelib"
+          if [ ! -f "$MDIR/lime/git/haxelib.json" ]; then
+            MDIR="$(haxelib config 2>/dev/null | tr -d '\r\n')"
+          fi
+          echo "haxelib repo: $MDIR"
+          GITDIR="$MDIR/lime/git"
+          TARGET="$GITDIR/ndll/Linux64"
+          if [ -s "$TARGET/lime.ndll" ]; then
+            echo "OK: lime.ndll already present"
+            haxelib set lime git
+            exit 0
+          fi
+          if [ ! -f "$GITDIR/haxelib.json" ]; then
+            echo "::error::lime git install not found at $GITDIR"
+            find "$MDIR/lime" -maxdepth 3 2>/dev/null | head -n 40
+            exit 1
+          fi
+          mkdir -p "$TARGET"
+          V="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$GITDIR/haxelib.json" | head -n 1)"
+          echo "lime source version: [$V]"
+          if [ -z "$V" ]; then echo "::error::cannot read lime version"; exit 1; fi
+          haxelib install lime "$V" --quiet || true
+          SRC="$MDIR/lime/$V/ndll/Linux64/lime.ndll"
+          if [ ! -s "$SRC" ]; then
+            SRC="$(find "$MDIR/lime" -name lime.ndll -path '*Linux64*' -not -path '*/git/*' 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
+            echo "::error::no prebuilt lime.ndll in any haxelib release"
+            find "$MDIR/lime" -maxdepth 3 2>/dev/null | head -n 40
+            exit 1
+          fi
+          cp -v "$SRC" "$TARGET/lime.ndll"
+          haxelib set lime git
+          echo "fixed: $TARGET/lime.ndll"
 
       - name: Configure Android
         run: |
