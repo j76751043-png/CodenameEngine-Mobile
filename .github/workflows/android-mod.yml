@@ -71,6 +71,45 @@ jobs:
         run: |
           haxe -cp commandline -D analyzer-optimize --run Main setup -s --lib='building/libs-mobile.xml'
 
+      # Lime installed via git ships no prebuilt lime.ndll for the runner
+      # (Linux64), and `lime setup` needs it ("Could not load lime.ndll").
+      # First try: copy the prebuilt file out of Lime's latest haxelib release
+      # (installed into a throwaway repo, so the project's lime stays on git).
+      - name: Fetch prebuilt lime.ndll (Linux64) from Lime release
+        id: limefetch
+        run: |
+          NDLL_DIR=".haxelib/lime/git/ndll/Linux64"
+          TMP_REPO="/tmp/lime-release/repo"
+          mkdir -p "$NDLL_DIR" "$TMP_REPO"
+          OK=0
+          if (cd /tmp/lime-release && HAXELIB_PATH="$TMP_REPO" haxelib install lime --always); then
+            SRC="$(find "$TMP_REPO/lime" -path '*/ndll/Linux64/lime.ndll' | head -n 1)"
+            if [ -n "$SRC" ]; then
+              cp "$SRC" "$NDLL_DIR/lime.ndll"
+              OK=1
+            else
+              echo "lime.ndll (Linux64) not found inside the Lime release."
+            fi
+          else
+            echo "Could not install the Lime release."
+          fi
+          echo "ok=$OK" >> "$GITHUB_OUTPUT"
+          ls -l "$NDLL_DIR" || true
+
+      # Fallback: only runs when the prebuilt file above could not be fetched.
+      # Compile it once here; it lives in .haxelib/ so the cache keeps it.
+      - name: Rebuild Lime native library (host)
+        if: steps.limefetch.outputs.ok != '1'
+        run: |
+          haxelib run lime rebuild cpp
+          ls -l .haxelib/lime/git/ndll/ || true
+          # Fallback: if `rebuild cpp` did not produce the Linux64 binary,
+          # build it explicitly for the runner (64-bit Linux).
+          if [ ! -f .haxelib/lime/git/ndll/Linux64/lime.ndll ]; then
+            haxelib run lime rebuild linux -64
+          fi
+          ls -l .haxelib/lime/git/ndll/Linux64/ || true
+
       - name: Configure Android SDK / NDK / JDK
         run: |
           haxelib run lime setup -alias -y
