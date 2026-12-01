@@ -77,6 +77,13 @@ jobs:
       - name: Rebuild Lime native library (host)
         run: |
           haxelib run lime rebuild cpp
+          ls -l .haxelib/lime/git/ndll/ || true
+          # Fallback: if `rebuild cpp` did not produce the Linux64 binary,
+          # build it explicitly for the runner (64-bit Linux).
+          if [ ! -f .haxelib/lime/git/ndll/Linux64/lime.ndll ]; then
+            haxelib run lime rebuild linux -64
+          fi
+          ls -l .haxelib/lime/git/ndll/Linux64/ || true
 
       - name: Configure Android SDK / NDK / JDK
         run: |
